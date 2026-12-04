@@ -44,6 +44,7 @@ Public Class Form1
     Private dbIPAddress As String
     Private dbPort As String
     Private dbName As String
+    Private qrComPort As String = "COM3"
     Private selectedComboIndex As Integer = COMBO_INDEX_NONE
 
     Private ReadOnly cn1 As New NpgsqlConnection
@@ -181,6 +182,7 @@ Public Class Form1
             dbIPAddress = GetXmlNodeValue(rootElement, "db_ip", "133.222.186.64")
             dbPort = GetXmlNodeValue(rootElement, "db_port", "25432")
             dbName = GetXmlNodeValue(rootElement, "db_name", "dbpiclocation")
+            qrComPort = GetXmlNodeValue(rootElement, "qr_com_port", "COM3")
 
         Catch ex As Exception
             WriteErrorLog("LoadConfiguration", ex.Message)
@@ -530,54 +532,72 @@ Public Class Form1
 
     'c1flexgrid2にtemp_work02の作業データを表示する
     Private Sub DisplayWorkDataInGrid2(workno As String)
-        Try
-            Dim sql = "SELECT xp, yp, dno FROM temp_work02 WHERE workno=@workno ORDER BY xp, yp;"
-            Using cn As New NpgsqlConnection(cn1.ConnectionString),
+        'Try
+        Dim sql =
+                "SELECT w.xp, w.yp, COALESCE(m.ename, w.dno::text) AS err_name " &
+                "FROM temp_work02 w " &
+                "LEFT JOIN master_err m ON m.eid = w.dno " &
+                "WHERE w.workno = @workno " &
+                "ORDER BY w.xp, w.yp;"
+
+        Using cn As New NpgsqlConnection(cn1.ConnectionString),
                 cmd As New NpgsqlCommand(sql, cn)
+
                 cmd.Parameters.AddWithValue("@workno", workno)
                 cn.Open()
+
                 Using reader As NpgsqlDataReader = cmd.ExecuteReader()
                     C1FlexGrid2.Rows.Count = 1 ' ヘッダー行のみ残す
                     Dim rowIndex As Integer = 1
+
                     While reader.Read()
                         C1FlexGrid2.Rows.Add()
                         C1FlexGrid2.SetData(rowIndex, 0, rowIndex) ' NO
                         C1FlexGrid2.SetData(rowIndex, 1, reader.GetInt32(0)) ' X座標
                         C1FlexGrid2.SetData(rowIndex, 2, reader.GetInt32(1)) ' Y座標
-                        C1FlexGrid2.SetData(rowIndex, 3, reader.GetInt32(2)) ' 不具合番号
+                        C1FlexGrid2.SetData(rowIndex, 3, reader.GetString(2)) ' 不具合名
                         rowIndex += 1
                     End While
                 End Using
-                cn.Close()
             End Using
-        Catch ex As Exception
-            WriteErrorLog("DisplayWorkDataInGrid2", ex.Message)
-            MessageBox.Show("作業データ表示中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-        End Try
+
+        'Catch ex As Exception
+        'WriteErrorLog("DisplayWorkDataInGrid2", ex.Message)
+        'MessageBox.Show("作業データ表示中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        'End Try
     End Sub
 
     'c1flexgrid2にwork02の作業データを表示する
     Private Sub DisplayWorkDataInGrid2K(workno As String)
         Try
-            Dim sql = "SELECT xp, yp, dno FROM work02 WHERE workno=@workno ORDER BY xp, yp;"
+            Dim sql =
+                "SELECT w.xp, w.yp, COALESCE(m.err_name, w.dno::text) AS err_name " &
+                "FROM work02 w " &
+                "LEFT JOIN master_err m ON m.dno = w.dno " &
+                "WHERE w.workno = @workno " &
+                "ORDER BY w.xp, w.yp;"
+
             Using cn As New NpgsqlConnection(cn1.ConnectionString),
                 cmd As New NpgsqlCommand(sql, cn)
+
                 cmd.Parameters.AddWithValue("@workno", workno)
                 cn.Open()
+
                 Using reader As NpgsqlDataReader = cmd.ExecuteReader()
                     C1FlexGrid2.Rows.Count = 1 ' ヘッダー行のみ残す
                     Dim rowIndex As Integer = 1
+
                     While reader.Read()
                         C1FlexGrid2.Rows.Add()
                         C1FlexGrid2.SetData(rowIndex, 0, rowIndex) ' NO
                         C1FlexGrid2.SetData(rowIndex, 1, reader.GetInt32(0)) ' X座標
                         C1FlexGrid2.SetData(rowIndex, 2, reader.GetInt32(1)) ' Y座標
-                        C1FlexGrid2.SetData(rowIndex, 3, reader.GetInt32(2)) ' 不具合番号
+                        C1FlexGrid2.SetData(rowIndex, 3, reader.GetString(2)) ' 不具合名
                         rowIndex += 1
                     End While
                 End Using
-                cn.Close()
             End Using
+
         Catch ex As Exception
             WriteErrorLog("DisplayWorkDataInGrid2", ex.Message)
             MessageBox.Show("作業データ表示中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
@@ -889,7 +909,7 @@ Public Class Form1
                 Return True
             End If
 
-            _port = New SerialPort("COM3", 9600, Parity.None, 8, StopBits.One) With {
+            _port = New SerialPort(qrComPort, 9600, Parity.None, 8, StopBits.One) With {
                 .Handshake = Handshake.None,
                 .DtrEnable = True,
                 .RtsEnable = False,
@@ -1037,7 +1057,7 @@ Public Class Form1
             '過去の作業結果表示へ
             strSQL = ""
             strSQL = strSQL + "SELECT * FROM work01 "
-            strSQL = strSQL + "WHERE work2d = '" & parts.Raw & "';"
+            strSQL = strSQL + "WHERE workno = '" & parts.Raw & "';"
             cn1.Open()
             cmd = New NpgsqlCommand
             cmd.Connection = cn1
@@ -1248,23 +1268,33 @@ Public Class Form1
     'c1flexgrid4にwork02の作業データを表示する
     Private Sub DisplayWorkDataInGrid4K(workno As String)
         Try
-            Dim sql = "SELECT xp, yp, dno FROM work02 WHERE workno=@workno ORDER BY xp, yp;"
+            Dim sql =
+                "SELECT w.xp, w.yp, COALESCE(m.ename, w.dno::text) AS err_name " &
+                "FROM work02 w " &
+                "LEFT JOIN master_err m ON m.eid = w.dno " &
+                "WHERE w.workno = @workno " &
+                "ORDER BY w.xp, w.yp;"
+
             Using cn As New NpgsqlConnection(cn1.ConnectionString),
-                cmd As New NpgsqlCommand(sql, cn)
+            cmd As New NpgsqlCommand(sql, cn)
+
                 cmd.Parameters.AddWithValue("@workno", workno)
                 cn.Open()
+
                 Using reader As NpgsqlDataReader = cmd.ExecuteReader()
                     C1FlexGrid4.Rows.Count = 1 ' ヘッダー行のみ残す
                     Dim rowIndex As Integer = 1
+
                     While reader.Read()
                         C1FlexGrid4.Rows.Add()
                         C1FlexGrid4.SetData(rowIndex, 0, rowIndex) ' NO
                         C1FlexGrid4.SetData(rowIndex, 1, reader.GetInt32(0)) ' X座標
                         C1FlexGrid4.SetData(rowIndex, 2, reader.GetInt32(1)) ' Y座標
-                        C1FlexGrid4.SetData(rowIndex, 3, reader.GetInt32(2)) ' 不具合番号
+                        C1FlexGrid4.SetData(rowIndex, 3, reader.GetString(2)) ' 不具合名
                         rowIndex += 1
                     End While
                 End Using
+
                 cn.Close()
             End Using
         Catch ex As Exception
@@ -1448,25 +1478,961 @@ Public Class Form1
                 C1FlexGrid3.SetData(rowIndex, colIndex, "▼")
         End Select
     End Sub
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 End Class
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
