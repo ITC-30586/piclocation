@@ -5,6 +5,8 @@ Imports System.IO.Ports
 Imports C1.Win.C1FlexGrid
 Imports Npgsql
 Imports System.Text
+Imports System.Drawing
+Imports C1.Pdf
 
 Public Class Form1
 
@@ -431,50 +433,36 @@ Public Class Form1
             Dim colIndex As Integer = C1FlexGrid1.Col
             Dim rowIndex As Integer = C1FlexGrid1.Row
 
-            ' ComboBoxが選択されていない場合は処理無効
             If selectedComboIndex = COMBO_INDEX_NONE Then
                 Return
             End If
 
-            ' 無効な選択をチェック
             If rowIndex <= 0 OrElse colIndex < 0 Then
                 Return
             End If
 
-            ' ComboBoxの選択に応じてセルスタイルを変更
-            ApplyCellStyle(rowIndex, colIndex, selectedComboIndex)
+            Select Case selectedComboIndex
+                Case COMBO_INDEX_CLEAR
+                    ApplyCellStyle(rowIndex, colIndex, COMBO_INDEX_CLEAR)
+                    DeleteWorkDataALL(PR1, colIndex, rowIndex)
 
-            ' 作業位置を表示
+                Case Else
+                    If selectedErrDno <= 0 Then
+                        Return
+                    End If
+
+                    ' dnoに応じた表示スタイル適用（1～5は既存スタイル）
+                    ApplyWorkStyleFromDno(rowIndex, colIndex, selectedErrDno)
+
+                    ' DB保存
+                    InsertWorkData(PR1, colIndex, rowIndex, selectedErrDno)
+            End Select
+
             TextBox2.Text = $"({colIndex},{rowIndex})"
 
-            ' カレントセルのカーソルを非表示
             C1FlexGrid1.Row = -1
             C1FlexGrid1.Col = -1
 
-            'DB保存処理をここに追加可能
-            Select Case selectedComboIndex
-                Case COMBO_INDEX_CLEAR
-                    ' 保存処理クリア
-                    Call DeleteWorkDataALL(PR1, colIndex, rowIndex)
-
-                Case COMBO_INDEX_STYLE1
-                    ' 保存処理A
-                    Call InsertWorkData(PR1, colIndex, rowIndex, 1)
-                Case COMBO_INDEX_STYLE2
-                    ' 保存処理B
-                    Call InsertWorkData(PR1, colIndex, rowIndex, 2)
-                Case COMBO_INDEX_STYLE3
-                    ' 保存処理C
-                    Call InsertWorkData(PR1, colIndex, rowIndex, 3)
-                Case COMBO_INDEX_STYLE4
-                    ' 保存処理D
-                    Call InsertWorkData(PR1, colIndex, rowIndex, 4)
-                Case COMBO_INDEX_STYLE5
-                    ' 保存処理E
-                    Call InsertWorkData(PR1, colIndex, rowIndex, 5)
-            End Select
-
-            ' 作業データをc1flexgrid2に表示する
             DisplayWorkDataInGrid2(PR1)
 
         Catch ex As Exception
@@ -513,8 +501,6 @@ Public Class Form1
                 Using img As Image = Image.FromStream(fs)
                     C1FlexGrid1.BackgroundImage = New Bitmap(img) ' ファイルロック回避
 
-
-
                 End Using
             End Using
 
@@ -532,53 +518,16 @@ Public Class Form1
 
     'c1flexgrid2にtemp_work02の作業データを表示する
     Private Sub DisplayWorkDataInGrid2(workno As String)
-        'Try
-        Dim sql =
+        Try
+            Dim sql =
                 "SELECT w.xp, w.yp, COALESCE(m.ename, w.dno::text) AS err_name " &
                 "FROM temp_work02 w " &
                 "LEFT JOIN master_err m ON m.eid = w.dno " &
                 "WHERE w.workno = @workno " &
                 "ORDER BY w.xp, w.yp;"
 
-        Using cn As New NpgsqlConnection(cn1.ConnectionString),
-                cmd As New NpgsqlCommand(sql, cn)
-
-                cmd.Parameters.AddWithValue("@workno", workno)
-                cn.Open()
-
-                Using reader As NpgsqlDataReader = cmd.ExecuteReader()
-                    C1FlexGrid2.Rows.Count = 1 ' ヘッダー行のみ残す
-                    Dim rowIndex As Integer = 1
-
-                    While reader.Read()
-                        C1FlexGrid2.Rows.Add()
-                        C1FlexGrid2.SetData(rowIndex, 0, rowIndex) ' NO
-                        C1FlexGrid2.SetData(rowIndex, 1, reader.GetInt32(0)) ' X座標
-                        C1FlexGrid2.SetData(rowIndex, 2, reader.GetInt32(1)) ' Y座標
-                        C1FlexGrid2.SetData(rowIndex, 3, reader.GetString(2)) ' 不具合名
-                        rowIndex += 1
-                    End While
-                End Using
-            End Using
-
-        'Catch ex As Exception
-        'WriteErrorLog("DisplayWorkDataInGrid2", ex.Message)
-        'MessageBox.Show("作業データ表示中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
-        'End Try
-    End Sub
-
-    'c1flexgrid2にwork02の作業データを表示する
-    Private Sub DisplayWorkDataInGrid2K(workno As String)
-        Try
-            Dim sql =
-                "SELECT w.xp, w.yp, COALESCE(m.err_name, w.dno::text) AS err_name " &
-                "FROM work02 w " &
-                "LEFT JOIN master_err m ON m.dno = w.dno " &
-                "WHERE w.workno = @workno " &
-                "ORDER BY w.xp, w.yp;"
-
             Using cn As New NpgsqlConnection(cn1.ConnectionString),
-                cmd As New NpgsqlCommand(sql, cn)
+                    cmd As New NpgsqlCommand(sql, cn)
 
                 cmd.Parameters.AddWithValue("@workno", workno)
                 cn.Open()
@@ -600,6 +549,43 @@ Public Class Form1
 
         Catch ex As Exception
             WriteErrorLog("DisplayWorkDataInGrid2", ex.Message)
+            MessageBox.Show("作業データ表示中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        End Try
+    End Sub
+
+    'c1flexgrid2にwork02の作業データを表示する
+    Private Sub DisplayWorkDataInGrid2K(workno As String)
+        Try
+            Dim sql =
+                "SELECT w.xp, w.yp, COALESCE(m.ename, w.dno::text) AS err_name " &
+                "FROM work02 w " &
+                "LEFT JOIN master_err m ON m.eid = w.dno " &
+                "WHERE w.workno = @workno " &
+                "ORDER BY w.xp, w.yp;"
+
+            Using cn As New NpgsqlConnection(cn1.ConnectionString),
+              cmd As New NpgsqlCommand(sql, cn)
+
+                cmd.Parameters.AddWithValue("@workno", workno)
+                cn.Open()
+
+                Using reader As NpgsqlDataReader = cmd.ExecuteReader()
+                    C1FlexGrid2.Rows.Count = 1
+                    Dim rowIndex As Integer = 1
+
+                    While reader.Read()
+                        C1FlexGrid2.Rows.Add()
+                        C1FlexGrid2.SetData(rowIndex, 0, rowIndex)
+                        C1FlexGrid2.SetData(rowIndex, 1, reader.GetInt32(0))
+                        C1FlexGrid2.SetData(rowIndex, 2, reader.GetInt32(1))
+                        C1FlexGrid2.SetData(rowIndex, 3, reader.GetString(2))
+                        rowIndex += 1
+                    End While
+                End Using
+            End Using
+
+        Catch ex As Exception
+            WriteErrorLog("DisplayWorkDataInGrid2K", ex.Message)
             MessageBox.Show("作業データ表示中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
         End Try
     End Sub
@@ -629,19 +615,49 @@ Public Class Form1
 
     ' ComboBox初期化 (旧:Init_Combo01)
     Private Sub InitializeComboBox()
-
         With ComboBox1
             .Items.Clear()
-            .Items.AddRange(New String() {"", "Clear", "①：テスト1", "②：テスト2", "③：テスト3", "④：テスト4", "⑤:テスト5"})
-
-            .SelectedIndex = 0
+            .Items.Add("")        ' COMBO_INDEX_NONE = 0
+            .Items.Add("Clear")   ' COMBO_INDEX_CLEAR = 1
             .DropDownStyle = ComboBoxStyle.DropDownList
         End With
+
+        Try
+            Dim sql As String = "SELECT eid, ename FROM master_err ORDER BY eid;"
+            Using cn As New NpgsqlConnection(cn1.ConnectionString),
+                cmd As New NpgsqlCommand(sql, cn)
+
+                cn.Open()
+                Using reader As NpgsqlDataReader = cmd.ExecuteReader()
+                    While reader.Read()
+                        ComboBox1.Items.Add(New ErrorComboItem With {
+                            .Dno = reader.GetInt32(0),
+                            .Name = reader.GetString(1)
+                        })
+                    End While
+                End Using
+            End Using
+
+        Catch ex As Exception
+            WriteErrorLog("InitializeComboBox", ex.Message)
+            MessageBox.Show("不具合マスタの取得中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Warning)
+        End Try
+
+        ComboBox1.SelectedIndex = COMBO_INDEX_NONE
     End Sub
 
     ' ComboBox選択変更イベント
     Private Sub ComboBox1_TextChanged(sender As Object, e As EventArgs) Handles ComboBox1.TextChanged
         selectedComboIndex = ComboBox1.SelectedIndex
+        selectedErrDno = 0
+
+        If selectedComboIndex >= COMBO_INDEX_STYLE1 Then
+            Dim item As ErrorComboItem = TryCast(ComboBox1.SelectedItem, ErrorComboItem)
+            If item IsNot Nothing Then
+                selectedErrDno = item.Dno
+            End If
+        End If
+
         C1FlexGrid1.Select()
     End Sub
 
@@ -902,7 +918,7 @@ Public Class Form1
         End Using
     End Sub
 
-    ' シリアルポートオープン
+    ' シリアルポートオーブン
     Private Function OpenQrPort() As Boolean
         Try
             If _port IsNot Nothing AndAlso _port.IsOpen Then
@@ -1071,6 +1087,7 @@ Public Class Form1
             '作業番号表示
             TextBox1.Text = PR1
 
+
             ' 作業データをc1flexgrid2に表示する
             DisplayWorkDataInGrid2_S(parts.Hinban)
             'DisplayWorkDataInGrid2(PR1)
@@ -1078,7 +1095,7 @@ Public Class Form1
             'c1flexgrid1に過去の作業結果を表示する
             LoadPastWorkData(PR1)
             'c2flexgrid1に過去の作業結果を表示する
-            DisplayWorkDataInGrid2K(PR1)
+            DisplayWorkDataInGrid4K(PR1)
 
 
         End If
@@ -1105,6 +1122,9 @@ Public Class Form1
 
             C1FlexGrid3.Visible = True
             C1FlexGrid3.Select(-1, -1, True)
+
+            ButtonPdfExport4.Enabled = False
+
         Catch ex As Exception
             WriteErrorLog("InitializeGrid3", ex.Message)
             Throw
@@ -1211,6 +1231,9 @@ Public Class Form1
             Dim selectedWorkNo As String = ComboBox2.SelectedItem.ToString()
 
             StartWork03(ComboBox2.SelectedItem.ToString())
+
+            ButtonPdfExport4.Enabled = True
+
         Else
             MessageBox.Show("作業番号を選択してください。", "確認", MessageBoxButtons.OK, MessageBoxIcon.Information)
         End If
@@ -1263,7 +1286,6 @@ Public Class Form1
 
 
     End Sub
-
 
     'c1flexgrid4にwork02の作業データを表示する
     Private Sub DisplayWorkDataInGrid4K(workno As String)
@@ -1342,6 +1364,14 @@ Public Class Form1
     Private Sub ComboBox2_SelectedIndexChanged(sender As Object, e As EventArgs) Handles ComboBox2.SelectedIndexChanged
 
         If Len(ComboBox2.Text) <> 0 Then
+            InitializeGrid3()
+            InitializeGrid4()
+
+            TextBox5.Text = ""
+            TextBox6.Text = ""
+
+            ButtonPdfExport4.Enabled = False
+
             Button3.Select()
         End If
 
@@ -1478,1087 +1508,68 @@ Public Class Form1
                 C1FlexGrid3.SetData(rowIndex, colIndex, "▼")
         End Select
     End Sub
+
+
+
+
+    ' フィールド（既存フィールド定義付近に追加）
+    Private selectedErrDno As Integer = 0
+
+    Private Class ErrorComboItem
+        Public Property Dno As Integer
+        Public Property Name As String
+
+        Public Overrides Function ToString() As String
+            Return $"{Dno}：{Name}"
+        End Function
+    End Class
+
+    Private Sub ButtonPdfExport4_Click(sender As Object, e As EventArgs) Handles ButtonPdfExport4.Click
+        Try
+            Using sfd As New SaveFileDialog()
+                sfd.Filter = "PDFファイル (*.pdf)|*.pdf"
+                sfd.FileName = $"{ComboBox2.Text}_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
+
+                If sfd.ShowDialog(Me) <> DialogResult.OK Then
+                    Return
+                End If
+
+                ExportC1FlexGrid3ToPdf(sfd.FileName)
+                MessageBox.Show("PDF出力が完了しました。", "完了", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            End Using
+
+        Catch ex As Exception
+            WriteErrorLog("ButtonPdfExport4_Click", ex.Message)
+            MessageBox.Show("PDF出力中にエラーが発生しました。", "エラー", MessageBoxButtons.OK, MessageBoxIcon.Error)
+        End Try
+    End Sub
+
+    Private Sub ExportC1FlexGrid3ToPdf(outputPath As String)
+        Using pdf As New C1PdfDocument()
+            Using bmp As New Bitmap(C1FlexGrid3.Width, C1FlexGrid3.Height)
+                C1FlexGrid3.DrawToBitmap(bmp, New Rectangle(0, 0, bmp.Width, bmp.Height))
+
+                Dim margin As Single = 36.0F
+                Dim pageRect As RectangleF = pdf.PageRectangle
+                Dim w As Single = pageRect.Width - margin * 2.0F
+                Dim h As Single = pageRect.Height - margin * 2.0F
+
+                Dim scale As Single = Math.Min(w / bmp.Width, h / bmp.Height)
+                Dim drawW As Single = bmp.Width * scale
+                Dim drawH As Single = bmp.Height * scale
+
+                Using ms As New System.IO.MemoryStream()
+                    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png)
+                    ms.Position = 0
+
+                    Using gcImage = GrapeCity.Documents.Drawing.Image.FromStream(ms)
+                        pdf.DrawImage(gcImage, New RectangleF(margin, margin, drawW, drawH))
+                        pdf.Save(outputPath)  ' ← ここに移動
+                    End Using
+                End Using
+            End Using
+        End Using
+    End Sub
+
 End Class
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
