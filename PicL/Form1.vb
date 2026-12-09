@@ -978,6 +978,10 @@ Public Class Form1
             Dim sp = DirectCast(sender, SerialPort)
             Dim raw As String = sp.ReadExisting() ' まずは生受信を確認
 
+            If raw.StartsWith("TC", StringComparison.Ordinal) Then
+                Return
+            End If
+
             Dim parts As QrCodeParts
             If QrCodeParts.TryParse(raw, parts) Then
 
