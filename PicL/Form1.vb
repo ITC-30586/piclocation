@@ -125,6 +125,8 @@ Public Class Form1
                 Return
             End If
 
+            Me.WindowState = FormWindowState.Maximized
+
             ' 起動パス
             stCurrentDir = System.IO.Directory.GetCurrentDirectory()
 
